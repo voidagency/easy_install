@@ -132,8 +132,7 @@ class PurgeConfigurationsForm extends FormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state) {
-    require_once DRUPAL_ROOT . '/core/includes/install.inc';
-    $distribution = drupal_install_profile_distribution_name();
+    $distribution = $this->getDistributionName();
 
     // Include system.admin.inc so we can use the sort callbacks.
     $this->moduleHandler->loadInclude('system', 'inc', 'system.admin');
@@ -176,7 +175,7 @@ class PurgeConfigurationsForm extends FormBase {
     $form['modules']['#tree'] = TRUE;
     foreach ($modules as $filename => $module) {
       if (empty($module->info['hidden']) && !$module->status) {
-        $package = $module->info['package'];
+        $package = $module->info['package'] ?? 'Other';
         $form['modules'][$package][$filename] = $this->buildRow($modules, $module, $distribution);
         $form['modules'][$package][$filename]['#parents'] = ['modules', $filename];
       }
@@ -217,6 +216,30 @@ class PurgeConfigurationsForm extends FormBase {
   }
 
   /**
+   * Gets the name of the installation profile's distribution.
+   *
+   * Replaces drupal_install_profile_distribution_name(), which is deprecated.
+   *
+   * @return string
+   *   The distribution name, or 'Drupal' when none is defined.
+   */
+  protected function getDistributionName() {
+    $profile = \Drupal::installProfile();
+    if ($profile) {
+      try {
+        $info = \Drupal::service('extension.list.profile')->getExtensionInfo($profile);
+        if (!empty($info['distribution']['name'])) {
+          return $info['distribution']['name'];
+        }
+      }
+      catch (\Exception $e) {
+        // Fall back to the default name below.
+      }
+    }
+    return 'Drupal';
+  }
+
+  /**
    * Builds a table row for the system modules page.
    *
    * @param array $modules
@@ -237,7 +260,7 @@ class PurgeConfigurationsForm extends FormBase {
 
     $row['name']['#markup'] = $module->info['name'];
     $row['description']['#markup'] = $this->t('@desc', ['@desc' => $module->info['description']]);
-    $row['version']['#markup'] = $module->info['version'];
+    $row['version']['#markup'] = $module->info['version'] ?? '';
 
     // Generate link for module's help page. Assume that if a hook_help()
     // implementation exists then the module provides an overview page, rather
@@ -280,7 +303,7 @@ class PurgeConfigurationsForm extends FormBase {
 
     // Generate link for module's configuration page, if it has one.
     if ($module->status && isset($module->info['configure'])) {
-      $route_parameters = isset($module->info['configure_parameters']) ? $module->info['configure_parameters'] : [];
+      $route_parameters = $module->info['configure_parameters'] ?? [];
       if ($this->accessManager->checkNamedRoute($module->info['configure'], $route_parameters, $this->currentUser)) {
         $row['links']['configure'] = [
           '#type' => 'link',
@@ -319,20 +342,20 @@ class PurgeConfigurationsForm extends FormBase {
     $reasons = [];
 
     // Check the core compatibility.
-    if ($module->info['core_incompatible']) {
+    if (!empty($module->info['core_incompatible'])) {
       $compatible = FALSE;
       $reasons[] = $this->t('This version is not compatible with Drupal @core_version and should be replaced.', [
         '@core_version' => \Drupal::VERSION,
       ]);
       $row['#requires']['core'] = $this->t('Drupal Core (@core_requirement) (<span class="admin-missing">incompatible with</span> version @core_version)', [
-        '@core_requirement' => isset($module->info['core_version_requirement']) ? $module->info['core_version_requirement'] : $module->info['core'],
+        '@core_requirement' => $module->info['core_version_requirement'] ?? $module->info['core'] ?? '',
         '@core_version' => \Drupal::VERSION,
       ]);
     }
 
     // Ensure this module is compatible with the currently installed
     // version of PHP.
-    if (version_compare(phpversion(), $module->info['php']) < 0) {
+    if (!empty($module->info['php']) && version_compare(phpversion(), $module->info['php']) < 0) {
       $compatible = FALSE;
       $required = $module->info['php'] . (substr_count($module->info['php'], '.') < 2 ? '.*' : '');
       $reasons[] = $this->t('This module requires PHP version @php_required and is incompatible with PHP version @php_version.', [
@@ -361,7 +384,10 @@ class PurgeConfigurationsForm extends FormBase {
         $name = $modules[$dependency]->info['name'];
         // Disable the module's checkbox if it is incompatible with the
         // dependency's version.
-        if (!$dependency_object->isCompatible(str_replace(\Drupal::CORE_COMPATIBILITY . '-', '', $modules[$dependency]->info['version']))) {
+        // Strip legacy "8.x-" style prefixes (\Drupal::CORE_COMPATIBILITY is
+        // slated for removal).
+        $dependency_version = preg_replace('/^\d+\.x-/', '', $modules[$dependency]->info['version'] ?? '');
+        if (!$dependency_object->isCompatible($dependency_version)) {
           $row['#requires'][$dependency] = $this->t('@module (@constraint) (<span class="admin-missing">incompatible with</span> version @version)', [
             '@module' => $name,
             '@constraint' => $dependency_object->getConstraintString(),
@@ -371,7 +397,7 @@ class PurgeConfigurationsForm extends FormBase {
         }
         // Disable the checkbox if the dependency is incompatible with this
         // version of Drupal core.
-        elseif ($modules[$dependency]->info['core_incompatible']) {
+        elseif (!empty($modules[$dependency]->info['core_incompatible'])) {
           $row['#requires'][$dependency] = $this->t('@module (<span class="admin-missing">incompatible with</span> this version of Drupal core)', [
             '@module' => $name,
           ]);
@@ -434,7 +460,7 @@ class PurgeConfigurationsForm extends FormBase {
       elseif (($checkbox = $form_state->getValue(['modules', $name], FALSE)) && $checkbox['enable']) {
         $modules['install'][$name] = $data[$name]->info['name'];
         // Identify experimental modules.
-        if ($data[$name]->info['package'] == 'Core (Experimental)') {
+        if (($data[$name]->info['package'] ?? '') == 'Core (Experimental)') {
           $modules['experimental'][$name] = $data[$name]->info['name'];
         }
       }
@@ -448,7 +474,7 @@ class PurgeConfigurationsForm extends FormBase {
           $modules['install'][$dependency] = $data[$dependency]->info['name'];
 
           // Identify experimental modules.
-          if ($data[$dependency]->info['package'] == 'Core (Experimental)') {
+          if (($data[$dependency]->info['package'] ?? '') == 'Core (Experimental)') {
             $modules['experimental'][$dependency] = $data[$dependency]->info['name'];
           }
         }
@@ -461,7 +487,7 @@ class PurgeConfigurationsForm extends FormBase {
     // Invoke hook_requirements('install'). If failures are detected, make
     // sure the dependent modules aren't installed either.
     foreach (array_keys($modules['install']) as $module) {
-      if (!drupal_check_module($module)) {
+      if (function_exists('drupal_check_module') && !drupal_check_module($module)) {
         unset($modules['install'][$module]);
         unset($modules['experimental'][$module]);
         foreach (array_keys($data[$module]->required_by) as $dependent) {

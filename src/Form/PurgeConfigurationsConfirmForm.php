@@ -93,7 +93,7 @@ class PurgeConfigurationsConfirmForm extends ConfirmFormBase {
       $container->get('keyvalue.expirable')->get('easy_install_purgeconfigs'),
       $container->get('config.manager'),
       $container->get('entity_type.manager'),
-       $container->get('file_system')
+      $container->get('file_system')
     );
   }
 
@@ -150,11 +150,14 @@ class PurgeConfigurationsConfirmForm extends ConfirmFormBase {
       '#theme' => 'item_list',
       '#items' => $this->modules['install'],
     ];
+    $ins_options = [];
+    $opt_options = [];
     foreach ($this->modules['install'] as $module => $module_name) {
+      $install_details = [];
       $install_dir = \Drupal::service('extension.list.module')->getPath($module) . '/' . InstallStorage::CONFIG_INSTALL_DIRECTORY;
       $optional_dir = \Drupal::service('extension.list.module')->getPath($module) . '/' . InstallStorage::CONFIG_OPTIONAL_DIRECTORY;
-      if(file_exists($install_dir)) { 
-          $install_details =  $this->fileSystem->scanDirectory($install_dir, "/\.(yml)$/");
+      if (file_exists($install_dir)) {
+        $install_details = $this->fileSystem->scanDirectory($install_dir, "/\.(yml)$/");
       }
       if (!empty($install_details)) {
         $form['modules_config'][$module] = [
@@ -165,9 +168,6 @@ class PurgeConfigurationsConfirmForm extends ConfirmFormBase {
           '#validated' => TRUE,
           '#open' => TRUE,
         ];
-        if(file_exists($install_dir)) { 
-            $install_details =  $this->fileSystem->scanDirectory($install_dir, "/\.(yml)$/");
-        }    
         $ins_options = [];
         foreach ($install_details as $config_value) {
           $ins_options[$config_value->name] = $config_value->name;
@@ -181,9 +181,9 @@ class PurgeConfigurationsConfirmForm extends ConfirmFormBase {
             '#validated' => TRUE,
           ];
         }
-        if(file_exists($optional_dir)) {
-          $optional_details =  $this->fileSystem->scanDirectory($optional_dir, "/\.(yml)$/");
-          $opt_options = [];
+        $opt_options = [];
+        if (file_exists($optional_dir)) {
+          $optional_details = $this->fileSystem->scanDirectory($optional_dir, "/\.(yml)$/");
           foreach ($optional_details as $config_value) {
             $opt_options[$config_value->name] = $config_value->name;
           }
@@ -265,8 +265,7 @@ class PurgeConfigurationsConfirmForm extends ConfirmFormBase {
     // Delete the keyvalue of current user.
     $this->keyValueExpirable->delete($account);
 
-    $this->messenger()->addMessage($this->t('The selected configurations have
-      been deleted.'));
+    $this->messenger()->addMessage($this->t('The selected configurations have been deleted.'));
     $form_state->setRedirectUrl($this->getCancelUrl());
   }
 

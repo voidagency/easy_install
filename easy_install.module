@@ -18,12 +18,15 @@ function easy_install_form_alter(&$form, FormStateInterface $form_state, $form_i
   if (in_array($form_id, $form_ids)) {
     $modules = \Drupal::service('keyvalue.expirable')
       ->get('modules_uninstall')
-      ->get(\Drupal::currentUser()->id());
+      ->get(\Drupal::currentUser()->id()) ?: [];
+    $ins_options = [];
+    $opt_options = [];
     foreach ($modules as $module) {
+      $install_details = [];
       $install_dir = \Drupal::service('extension.list.module')->getPath($module) . '/' . InstallStorage::CONFIG_INSTALL_DIRECTORY;
       $optional_dir = \Drupal::service('extension.list.module')->getPath($module) . '/' . InstallStorage::CONFIG_OPTIONAL_DIRECTORY;
-      if(file_exists($install_dir)) {
-          $install_details = \Drupal::service('file_system')->scanDirectory($install_dir, "/\.(yml)$/");
+      if (file_exists($install_dir)) {
+        $install_details = \Drupal::service('file_system')->scanDirectory($install_dir, "/\.(yml)$/");
       }
       if (!empty($install_details)) {
         $form['modules_config'][$module] = [
@@ -34,9 +37,6 @@ function easy_install_form_alter(&$form, FormStateInterface $form_state, $form_i
           '#validated' => TRUE,
           '#open' => TRUE,
         ];
-        if(file_exists($install_dir)) {
-            $install_details = \Drupal::service('file_system')->scanDirectory($install_dir, "/\.(yml)$/");
-        }
         $ins_options = [];
         foreach ($install_details as $config_value) {
           $ins_options[$config_value->name] = $config_value->name;
@@ -51,8 +51,8 @@ function easy_install_form_alter(&$form, FormStateInterface $form_state, $form_i
           ];
         }
         $optional_details = [];
-        if(file_exists($optional_dir)) {
-            $optional_details = \Drupal::service('file_system')->scanDirectory($optional_dir, "/\.(yml)$/");
+        if (file_exists($optional_dir)) {
+          $optional_details = \Drupal::service('file_system')->scanDirectory($optional_dir, "/\.(yml)$/");
         }
         $opt_options = [];
         foreach ($optional_details as $config_value) {
@@ -120,7 +120,7 @@ function easy_install_form_submit(array $form, FormStateInterface $form_state) {
   $account = \Drupal::currentUser()->id();
   $modules_list = \Drupal::service('keyvalue.expirable')
     ->get('modules_uninstall');
-  $modules = $modules_list->get($account);
+  $modules = $modules_list->get($account) ?: [];
   $module_handler = \Drupal::service('module_installer');
 
   // Uninstall the modules and delete the keyvalue.
@@ -135,14 +135,14 @@ function easy_install_form_submit(array $form, FormStateInterface $form_state) {
 
   if ($form_state->getValue('ins_all_configs') != 0) {
     foreach ($ins_configs as $key => $value) {
-      Drupal::configFactory()->getEditable($key)->delete();
+      \Drupal::configFactory()->getEditable($key)->delete();
     }
     $config_deteted = TRUE;
   }
   else {
     foreach ($ins_configs as $key => $values) {
       if ($values !== 0) {
-        Drupal::configFactory()->getEditable($key)->delete();
+        \Drupal::configFactory()->getEditable($key)->delete();
         $config_deteted = TRUE;
       }
     }
@@ -151,21 +151,20 @@ function easy_install_form_submit(array $form, FormStateInterface $form_state) {
   $opt_configs = $form_state->getValue('opt_configs') ? $form_state->getValue('opt_configs') : [];
   if ($form_state->getValue('opt_all_configs') != 0) {
     foreach ($opt_configs as $key => $value) {
-      Drupal::configFactory()->getEditable($key)->delete();
+      \Drupal::configFactory()->getEditable($key)->delete();
     }
     $config_deteted = TRUE;
   }
   else {
     foreach ($opt_configs as $key => $values) {
       if ($values !== 0) {
-        Drupal::configFactory()->getEditable($key)->delete();
+        \Drupal::configFactory()->getEditable($key)->delete();
         $config_deteted = TRUE;
       }
     }
   }
   if ($config_deteted) {
-    \Drupal::messenger()->addMessage(t('The selected modules have been uninstalled and configurations
-         deleted'));
+    \Drupal::messenger()->addMessage(t('The selected modules have been uninstalled and configurations deleted'));
   }
   else {
     \Drupal::messenger()->addMessage(t('The selected modules have been uninstalled'));
